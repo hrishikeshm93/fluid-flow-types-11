@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fluid Flow Lab: Class 11 Physics</title>
+<meta name="claude:search" content="Interactive 3D simulations for Class 11 physics on fluid flow. Students explore steady streamline flow, laminar flow, turbulent flow with Reynolds number, and the equation of continuity using sliders and animation.">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef6fa;--card:#fff;--ink:#102a43;--mut:#486581;--line:#c9dbe6;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#081826;--card:#102638;--ink:#e6f4fb;--mut:#9fbdd1;--line:#24455e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#081826;--card:#102638;--ink:#e6f4fb;--mut:#9fbdd1;--line:#24455e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Nunito,system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:14px}
+h1,h2{font-family:'Baloo 2',system-ui,sans-serif;margin:0;line-height:1.2}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+button{font:700 14px Nunito,system-ui,sans-serif;border:2px solid var(--c,#0b7fab);background:var(--card);color:var(--ink);padding:7px 14px;border-radius:20px;cursor:pointer}
+button[aria-pressed=true]{background:var(--c,#0b7fab);color:#fff}
+#stage{position:relative;height:min(58vh,480px);min-height:300px;border-radius:14px;overflow:hidden;background:linear-gradient(#0d3b5c,#06192b);touch-action:none;cursor:grab}
+canvas{display:block}
+.tag{position:absolute;transform:translate(-50%,-50%);color:#fff;font-weight:700;font-size:13px;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px}
+label{display:flex;flex-direction:column;font-weight:700;font-size:13px;min-width:170px}label.chk{flex-direction:row;gap:6px;min-width:0}
+#read{font-size:16px;font-weight:700}
+.info{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:12px}
+.eq{font-size:18px;font-weight:700;text-align:center;border:2px dashed var(--line);border-radius:10px;padding:8px;margin:8px 0}
+ul{padding-left:18px;margin:6px 0}footer{margin-top:18px;color:var(--mut);text-align:center;font-weight:700}
+</style></head><body><main>
+<h1>Fluid Flow Lab</h1>
+<div style="color:var(--mut)">Class 11 Physics, Mechanical Properties of Fluids. Created by Hrishikesh M (PGT Physics)</div>
+<nav id="tabs"></nav>
+<div id="stage"></div>
+<div class="bar"><button id="play" aria-pressed="true">Pause</button><button id="step">Step</button><button id="view">Reset view</button><span id="ctl" style="display:contents"></span></div>
+<div class="bar" id="read" aria-live="polite"></div>
+<div style="color:var(--mut);font-size:13px">Drag to rotate, scroll to zoom. Particle colour shows speed: blue is slow, yellow is medium, red is fast. Animation speed is scaled for viewing.</div>
+<div class="info"><section id="theory"></section><section id="think"></section></div>
+<footer>Created by Hrishikesh M (PGT Physics)</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),V=(x,y,z)=>new THREE.Vector3(x,y,z),PI=Math.PI,rnd=Math.random;
+const stage=$('stage'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,200);
+let ren;try{ren=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){stage.innerHTML='<p style="color:#fff;padding:20px">3D graphics could not start. Try another browser.</p>'}
+ren.setPixelRatio(Math.min(devicePixelRatio,2));stage.appendChild(ren.domElement);
+let group,labels=[],S={},yaw,pitch,zoom,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches,tab=0,parts,time=0,tick;
+const dot=(()=>{const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d');g.fillStyle='#fff';g.arc(16,16,15,0,7);g.fill();return new THREE.CanvasTexture(c)})();
+const col=f=>new THREE.Color().setHSL(.6*(1-Math.min(1,Math.max(0,f))),.95,.6);
+function cloud(n,size){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*3),3));g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*3),3));
+const p=new THREE.Points(g,new THREE.PointsMaterial({size,map:dot,alphaTest:.5,vertexColors:true}));p.frustumCulled=false;group.add(p);return p}
+function put(p,i,x,y,z,c){p.geometry.attributes.position.setXYZ(i,x,y,z);p.geometry.attributes.color.setXYZ(i,c.r,c.g,c.b)}
+function done(p){p.geometry.attributes.position.needsUpdate=p.geometry.attributes.color.needsUpdate=true}
+function line(pts,color,op=1){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color,transparent:true,opacity:op}));group.add(l);return l}
+function tube(R,cy){const n=60,m=32,pos=[],ix=[];for(let i=0;i<=n;i++){const x=-6+12*i/n;for(let j=0;j<=m;j++){const a=j/m*2*PI;pos.push(x,cy(x)+R(x)*Math.cos(a),R(x)*Math.sin(a))}}
+for(let i=0;i<n;i++)for(let j=0;j<m;j++){const a=i*(m+1)+j,b=a+m+1;ix.push(a,b,a+1,b,b+1,a+1)}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(ix);
+group.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x8fd8ff,transparent:true,opacity:.1,side:2,depthWrite:false})));
+for(const x of[-6,-3,0,3,6])line([...Array(49)].map((_,j)=>V(x,cy(x)+R(x)*Math.cos(j/48*2*PI),R(x)*Math.sin(j/48*2*PI))),0x8fd8ff,.45)}
+function tag(text,p){const d=document.createElement('div');d.className='tag';d.textContent=text;stage.appendChild(d);labels.push({d,p});return d}
+function arrow(from,len,color){const a=new THREE.ArrowHelper(V(1,0,0),from,len,color,Math.min(.35,len*.4),.22);group.add(a);return a}
+/* travel-time table: gives correct particle crowding where speed changes */
+function timeMap(R,R0){const t=[0];for(let i=1;i<=600;i++){const x=-6+(i-.5)/50;t.push(t[i-1]+.02*(R(x)/R0)**2)}
+return{T:t[600],x(s){let a=0,b=600;while(b-a>1){const m=a+b>>1;t[m]<s?a=m:b=m}return -6+(a+(s-t[a])/(t[b]-t[a]))/50},t(x){return t[Math.round((x+6)*50)]}}}
+const seeds=n=>[...Array(n)].map(()=>({s:rnd(),r:Math.sqrt(rnd())*.92,a:rnd()*2*PI,w:rnd()*6}));
+function ctl(key,text,min,max,stepv,val,rebuild){if(S[key]===undefined)S[key]=val;const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');
+Object.assign(i,{type:'range',min,max,step:stepv,value:S[key]});const show=()=>s.textContent=text+': '+S[key];show();i.oninput=()=>{S[key]=+i.value;show();frame(0)};i.onchange=()=>rebuild&&build();l.append(s,i);$('ctl').append(l)}
+function chk(key,text,val){if(S[key]===undefined)S[key]=val;const l=document.createElement('label'),i=document.createElement('input');l.className='chk';i.type='checkbox';i.checked=S[key];i.onchange=()=>{S[key]=i.checked;build()};l.append(i,text);$('ctl').append(l)}
+function btn(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;$('ctl').append(b)}
+const li=a=>'<ul>'+a.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
+const quiz=q=>'<h2>Think and answer</h2>'+q.map(([a,b])=>'<details><summary><b>'+a+'</b></summary><p>'+b+'</p></details>').join('');
+
+const T=[
+{name:'Steady flow',c:'#0b7fab',theory:'<h2>Streamline (steady) flow</h2><p>Every particle passing a given point follows the same path, with the same velocity, as the one before it.</p><div class="eq">At a fixed point, velocity does not change with time</div>'+li(['A streamline is a curve whose tangent at any point gives the velocity direction there.','Velocity may differ from point to point (A, B, C).','Two streamlines never cross.','A bundle of streamlines forms a tube of flow; no fluid crosses its wall.','Crowded streamlines mean faster flow.','Possible only below the critical velocity.']),
+q:[['Why can two streamlines never cross?','At the crossing point a particle would have two velocity directions at once.'],['Speed differs at A and C. Is the flow still steady?','Yes. Steady means no change with time at each point, not the same value at all points.']],
+make(){ctl('u0','Inlet speed (m/s)',.2,2,.1,1,false);chk('sl','Show streamlines',true);chk('tg','Follow one particle',true);
+const R=x=>.8+1.4*((x+6)/12)**2,cy=x=>.045*x*x-.7;tube(R,cy);
+if(S.sl)for(const rr of[0,.45,.85])for(let k=0;k<(rr?8:1);k++){const a=k*PI/4;line([...Array(61)].map((_,i)=>{const x=-6+i/5;return V(x,cy(x)+rr*R(x)*Math.cos(a),rr*R(x)*Math.sin(a))}),0xff8a65,.7)}
+const m=timeMap(R,.8),P=seeds(900),p=cloud(900,.11),one=cloud(1,.45),pts=[['A',-4],['B',0],['C',4]].map(([n,x])=>{const q=V(x,cy(x),0),sp=(.8/R(x))**2,d=V(1,.09*x,0).normalize(),ar=arrow(q,1,0xffffff);ar.setDirection(d);tag(n,V(x,q.y-.35,0));return{n,sp,ar}});
+let s1=0;return dt=>{const u=S.u0;P.forEach((o,i)=>{o.s=(o.s+dt*u*2/m.T)%1;const x=m.x(o.s*m.T),r=o.r*R(x);put(p,i,x,cy(x)+r*Math.cos(o.a),r*Math.sin(o.a),col((.8/R(x))**2*u/1.4))});done(p);
+s1=(s1+dt*u*2/m.T)%1;const x=m.x(s1*m.T);put(one,0,x,cy(x),0,new THREE.Color(1,1,1));done(one);one.visible=S.tg;
+pts.forEach(q=>q.ar.setLength(.4+1.6*q.sp*u,.3,.2));
+$('read').innerHTML=pts.map(q=>'<span>v'+q.n+' = '+(q.sp*u).toFixed(2)+' m/s</span>').join('')+'<span>Each value stays constant in time</span>'}}},
+{name:'Laminar flow',c:'#2e8b57',theory:'<h2>Laminar flow</h2><p>Below the critical velocity, the liquid moves in layers (laminae) that slide over one another without mixing.</p><div class="eq">Viscous: v = v<sub>max</sub> (1 − r²/R²)</div>'+li(['<b>Viscous liquid:</b> speed is maximum on the axis and zero at the wall. The velocity profile is parabolic.','<b>Non-viscous (ideal) liquid:</b> all particles in a section have the same speed. The profile is plane.','Velocity profile: the surface joining the tips of the velocity vectors in a section.']),
+q:[['Release a dye sheet. Why does it become bullet shaped?','Central layers move fastest, while the layer touching the wall is at rest.'],['What shape would the sheet keep in an ideal liquid?','A flat disc, since every layer has the same speed.']],
+make(){ctl('vm','Speed on the axis (m/s)',.2,2,.1,1,false);chk('ideal','Non-viscous (ideal) liquid',false);const R=2;tube(()=>R,()=>0);
+const f=r=>S.ideal?1:1-(r/R)**2,P=seeds(700),p=cloud(700,.09),dye=cloud(600,.11),D=seeds(600);let shift=0;
+const tips=[];for(let k=-5;k<=5;k++){const y=k*.4,a=arrow(V(-2,y,0),1,0xffffff);tips.push({a,y})}
+const prof=line([...Array(41)].map(()=>V(0,0,0)),0xffeb3b);tag('Velocity profile',V(0,2.6,0));tag('Layer at wall',V(3,-2.4,0));
+btn('Release dye sheet',()=>{shift=0;playing=true;sync()});
+return dt=>{const u=S.vm*1.6;shift+=dt*u;if(shift>11)shift=0;
+P.forEach((o,i)=>{const r=o.r*R/.92*.98,x=((o.s*12+time*u*f(r))%12)-6;put(p,i,x,r*Math.cos(o.a),r*Math.sin(o.a),col(f(r)*S.vm/1.6))});done(p);
+D.forEach((o,i)=>{const r=o.r*R/.92;put(dye,i,-5.5+shift*f(r),r*Math.cos(o.a),r*Math.sin(o.a),new THREE.Color(0xff4fd8))});done(dye);
+tips.forEach(q=>{const l=2*S.vm*f(q.y);q.a.visible=l>.02;if(l>.02)q.a.setLength(l,Math.min(.25,l*.4),.15)});
+const a=prof.geometry.attributes.position;for(let i=0;i<=40;i++){const y=-2+i/10;a.setXYZ(i,-2+2*S.vm*f(y),y,0)}a.needsUpdate=true;
+$('read').innerHTML='<span>Axis: '+S.vm.toFixed(2)+' m/s</span><span>Halfway to wall: '+(S.vm*f(1)).toFixed(2)+' m/s</span><span>At wall: '+(S.vm*f(2)).toFixed(2)+' m/s</span>'}}},
+{name:'Turbulent flow',c:'#c2410c',theory:'<h2>Turbulent flow</h2><p>Above the critical velocity the flow turns irregular. The path and velocity of each particle change haphazardly, and local circular currents (vortices or eddies) appear.</p><div class="eq">R<sub>e</sub> = ρvD / η &nbsp; and &nbsp; v<sub>c</sub> = kη / (ρD)</div>'+li(['Reference book (pipe): R<sub>e</sub> below 2000 laminar, 2000 to 3000 unsteady, above 3000 turbulent. This simulation uses these values.','NCERT text: below 1000 laminar, 1000 to 2000 unsteady, above 2000 turbulent. These limits are approximate.','Higher viscosity, lower density and narrower pipes help keep flow streamlined.','A flat plate held across a fast stream sheds vortices behind it.']),
+q:[['Honey and water flow at the same speed in the same pipe. Which turns turbulent more easily?','Water. Its viscosity is far smaller, so its Reynolds number is much larger.'],['Is R<sub>e</sub> dimensionless?','Yes. It compares inertial force with viscous force.']],
+make(){ctl('v','Flow speed v (m/s)',.02,.5,.01,.05,false);ctl('D','Pipe diameter D (cm)',.5,4,.1,2,false);ctl('eta','Viscosity η (mPa·s)',.5,5,.1,1,false);chk('plate','Flat plate across the flow',false);
+tube(()=>2,()=>0);if(S.plate){const m=new THREE.Mesh(new THREE.BoxGeometry(.15,1.6,1.6),new THREE.MeshBasicMaterial({color:0xcfd8dc}));m.position.x=-1.5;group.add(m)}
+const P=seeds(1100),p=cloud(1100,.1);P.forEach(o=>o.x=rnd()*12-6);
+return dt=>{const Re=1000*S.v*S.D/100/(S.eta/1000),k=Math.min(1,Math.max(0,(Re-2000)/2000)),u=1.2+S.v*8;
+P.forEach((o,i)=>{o.x+=dt*u;if(o.x>6)o.x-=12;let r=o.r*2,a=o.a,x=o.x,w=k,d=x+1.5;
+if(S.plate){const g=Math.exp(-d*d/(d<0?1:12));r=Math.sqrt(r*r+g*1.4*(1-r*r/5));if(d>0&&r<1.9)w=Math.max(k,Math.min(1,(S.v/.15))*Math.exp(-d/4))}
+const q=time*5+o.w,e=w*.45*(1-.5*o.r);let y=r*Math.cos(a)+e*Math.sin(2.3*x-q+o.w*3),z=r*Math.sin(a)+e*Math.cos(2.9*x-q*1.3+o.w*5);x+=e*Math.sin(q*1.7+o.w);
+const h=Math.hypot(y,z);if(h>1.95){y*=1.95/h;z*=1.95/h}put(p,i,x,y,z,col(.15+S.v+w*(.3+.4*Math.sin(q))))});done(p);
+const [n,c]=Re<2000?['Laminar','#2e8b57']:Re<=3000?['Unsteady (transition)','#b7791f']:['Turbulent','#d64541'];
+$('read').innerHTML='<span>R<sub>e</sub> = '+Math.round(Re)+'</span><span style="background:'+c+';color:#fff;padding:2px 12px;border-radius:12px">'+n+'</span><span>Critical speed (R<sub>e</sub> = 2000): '+(2*S.eta/1000*100/S.D).toFixed(3)+' m/s</span>'}}},
+{name:'Equation of continuity',c:'#7c3aed',theory:'<h2>Equation of continuity</h2><p>For steady flow of an incompressible, non-viscous fluid, the mass entering section A in time Δt equals the mass leaving section B.</p><div class="eq">a₁v₁Δtρ₁ = a₂v₂Δtρ₂<br>ρ₁ = ρ₂ ⇒ a₁v₁ = a₂v₂</div>'+li(['It is a statement of conservation of mass.','v ∝ 1/a: a narrower section has faster flow.','The pink and green slugs have equal volume: a₁(v₁Δt) = a₂(v₂Δt).']),
+q:[['Why does water speed up when you press the end of a hose?','You reduce the area a, so v rises to keep the volume flow rate av nearly the same.'],['If the diameter is halved, what happens to the speed?','Area becomes one quarter, so speed becomes four times.']],
+make(){ctl('a1','Area at A, a₁ (cm²)',10,20,1,16,true);ctl('a2','Area at B, a₂ (cm²)',2,10,1,4,true);ctl('v1','Speed at A, v₁ (m/s)',.1,1,.1,.5,false);
+const r1=Math.sqrt(S.a1)*.48,r2=Math.sqrt(S.a2)*.48,R=x=>{const t=Math.min(1,Math.max(0,(x+1)/2));return r1+(r2-r1)*t*t*(3-2*t)};tube(R,()=>0);
+const m=timeMap(R,r1),P=seeds(900),p=cloud(900,.1),L=.45;
+const slug=(x,len,r,color)=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,32),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.38,depthWrite:false}));c.rotation.z=PI/2;c.position.x=x+len/2;group.add(c)};
+slug(-4,L,r1,0xff4fd8);slug(1.2,L*S.a1/S.a2,r2,0x4ade80);
+tag('A (a₁, v₁)',V(-3.8,-r1-.5,0));tag('B (a₂, v₂)',V(2.5,-r2-.5,0));tag('v₁Δt',V(-4+L/2,r1+.4,0));tag('v₂Δt',V(1.2+L*S.a1/S.a2/2,r2+.4,0));
+const A=arrow(V(-3.8,0,0),1,0xffffff),B=arrow(V(2,0,0),1,0xffffff);
+return dt=>{const v1=S.v1,v2=S.a1*v1/S.a2;P.forEach((o,i)=>{o.s=(o.s+dt*v1*2.5/m.T)%1;const x=m.x(o.s*m.T),r=o.r*R(x);put(p,i,x,r*Math.cos(o.a),r*Math.sin(o.a),col(.12+v1*(r1/R(x))**2/4))});done(p);
+A.setLength(.3+v1,.25,.18);B.setLength(.3+Math.min(v2,3.4),.3,.2);
+$('read').innerHTML='<span>v₂ = a₁v₁/a₂ = '+v2.toFixed(2)+' m/s</span><span>a₁v₁ = a₂v₂ = '+(S.a1*v1*.1).toFixed(2)+' L/s</span>'}}}
+];
+function sync(){$('play').textContent=playing?'Pause':'Play';$('play').setAttribute('aria-pressed',playing)}
+function build(){if(group){scene.remove(group);group.traverse(o=>{o.geometry&&o.geometry.dispose();o.material&&o.material.dispose()})}
+group=new THREE.Group();scene.add(group);labels.forEach(l=>l.d.remove());labels=[];$('ctl').innerHTML='';tick=T[tab].make();frame(0)}
+function frame(dt){if(!tick)return;time+=dt;tick(dt);const w=stage.clientWidth,h=stage.clientHeight;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();
+const d=Math.max(12,18/cam.aspect)*zoom;cam.position.set(d*Math.sin(yaw)*Math.cos(pitch),d*Math.sin(pitch),d*Math.cos(yaw)*Math.cos(pitch));cam.lookAt(0,0,0);cam.updateMatrixWorld();ren.render(scene,cam);
+labels.forEach(l=>{const v=l.p.clone().project(cam);l.d.style.left=(v.x+1)*w/2+'px';l.d.style.top=(1-v.y)*h/2+'px'})}
+function home(){yaw=.3;pitch=.2;zoom=1}
+function open(i){tab=i;S={};home();[...$('tabs').children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j));$('theory').innerHTML=T[i].theory;$('think').innerHTML=quiz(T[i].q);build()}
+T.forEach((t,i)=>{const b=document.createElement('button');b.textContent=t.name;b.style.setProperty('--c',t.c);b.onclick=()=>open(i);$('tabs').append(b)});
+$('play').onclick=()=>{playing=!playing;sync()};$('step').onclick=()=>{playing=false;sync();frame(.1)};$('view').onclick=()=>{home();frame(0)};
+let drag;stage.onpointerdown=e=>{drag=[e.clientX,e.clientY];stage.setPointerCapture(e.pointerId)};stage.onpointerup=stage.onpointercancel=()=>drag=null;
+stage.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-drag[0])*.008;pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY]};
+stage.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.5,Math.min(1.8,zoom*(1+e.deltaY*.001)))},{passive:false});
+let last=0;requestAnimationFrame(function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;frame(playing?dt:0);requestAnimationFrame(loop)});
+sync();open(0);
+</script></body></html>
